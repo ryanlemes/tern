@@ -1,0 +1,57 @@
+[package]
+name = "tern"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "Every link, the right browser. A native macOS browser router."
+license = "MIT"
+publish = false
+
+[features]
+default = ["desktop"]
+desktop = [
+    "dep:async-channel",
+    "dep:block2",
+    "dep:gpui",
+    "dep:objc2",
+    "dep:objc2-app-kit",
+    "dep:objc2-foundation",
+]
+
+[dependencies]
+anyhow = "=1.0.103"
+clap = { version = "=4.6.1", features = ["derive"] }
+serde = { version = "=1.0.228", features = ["derive"] }
+toml = "=0.8.23"
+url = "=2.5.7"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = { version = "=0.2.2", optional = true, default-features = false, features = ["font-kit"] }
+objc2 = { version = "=0.6.3", optional = true }
+objc2-foundation = { version = "=0.3.2", optional = true }
+objc2-app-kit = { version = "=0.3.2", optional = true, features = ["block2"] }
+block2 = { version = "=0.6.2", optional = true }
+async-channel = { version = "=2.5.0", optional = true }
+
+[patch.crates-io]
+# GPUI's legacy Blocks binding declares an invalid uninhabited extern static.
+# Keep its API/ABI while fixing the future Rust error; see vendor/block/PATCH.md.
+block = { path = "vendor/block" }
+
+[[bench]]
+name = "routing"
+harness = false
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.release.build-override]
+# Xcode 27's strip can leave proc-macro dylibs with an unloadable LINKEDIT string
+# pool. These are build tools, not part of the shipped executable.
+strip = "none"
+
+[lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+

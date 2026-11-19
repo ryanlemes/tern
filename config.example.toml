@@ -1,0 +1,41 @@
+# Tern — Every link, the right browser.
+# Copy to ~/.config/tern/config.toml and edit to suit your browsers.
+fallback = "safari"
+
+[targets.safari]
+bundle_id = "com.apple.Safari"
+
+[targets.work]
+bundle_id = "com.google.Chrome"
+# The directory shown in chrome://version under "Profile Path", not its display name.
+profile = "Profile 1"
+
+[targets.private]
+bundle_id = "com.google.Chrome"
+incognito = true
+
+# Rules run top to bottom. All conditions in a rule must match.
+[[rules]]
+name = "GitHub in work profile"
+host = "github.com"
+target = "work"
+
+[[rules]]
+name = "Private example"
+host = "private.example.com"
+target = "private"
+
+[[rules]]
+name = "Work links from Slack"
+host = "example.org"
+include_subdomains = true
+source_app = "com.tinyspeck.slackmacgap"
+target = "work"
+
+# Optional full-URL pattern: * matches any sequence, ? matches one character.
+# Escape a literal question mark as \? using a TOML single-quoted string.
+# [[rules]]
+# name = "Search in work profile"
+# url_pattern = 'https://example.com/search\?q=*'
+# target = "work"
+
