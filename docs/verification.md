@@ -112,6 +112,16 @@ when to set Tern as the default browser.
 9. Open a second binary instance and confirm it exits without creating another
    menu bar item. Reopening the bundled app should use the existing instance.
 
+### Update checks
+
+With a public stable GitHub release available, run a build with a lower version
+and choose **Check for Updates…**. Verify the popup shows both versions,
+**View Release** opens the matching GitHub release, and **Later** closes the
+popup while links continue to route. Relaunch the older build to exercise the
+automatic check. Run the same manual check with a build matching the release
+version and verify it reports Tern is up to date. With networking unavailable,
+verify a manual check reports the failure and automatic checks stay quiet.
+
 ## Performance
 
 Run the release app with no status window, wait for it to settle, then collect

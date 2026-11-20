@@ -29,7 +29,9 @@ shutil.copy2(root / "config.example.toml", contents / "Resources")
 shutil.copy2(root / "LICENSE", contents / "Resources")
 with (root / "packaging" / "Info.plist").open("rb") as source:
     info = plistlib.load(source)
-info["CFBundleShortVersionString"] = package["version"]
+version = package["version"].split("+", 1)[0].split("-", 1)[0]
+info["CFBundleShortVersionString"] = version
+info["CFBundleVersion"] = version
 info["LSMinimumSystemVersion"] = os.environ.get("MACOSX_DEPLOYMENT_TARGET", "13.0")
 with (contents / "Info.plist").open("wb") as destination:
     plistlib.dump(info, destination)

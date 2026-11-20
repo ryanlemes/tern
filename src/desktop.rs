@@ -1,7 +1,8 @@
 mod macos;
 mod status;
+mod updates;
 
-use std::{cell::RefCell, fs::File, path::PathBuf, rc::Rc};
+use std::{cell::RefCell, fs::File, path::PathBuf, rc::Rc, time::Duration};
 
 use anyhow::Result;
 use async_channel::Sender;
@@ -31,6 +32,9 @@ struct State {
     https_handler: Option<String>,
     registration_pending: usize,
     received_url: bool,
+    update_check: Option<bool>,
+    last_announced_version: Option<semver::Version>,
+    update_window: Option<WindowHandle<status::UpdateView>>,
 }
 
 impl State {
@@ -87,6 +91,22 @@ impl State {
         self.native
             .set_problem(self.config.error().is_some() || self.last_error.is_some());
     }
+
+    fn check_updates(&mut self, manual: bool) -> std::io::Result<()> {
+        if let Some(pending_manual) = &mut self.update_check {
+            *pending_manual |= manual;
+            return Ok(());
+        }
+        let sender = self.sender.clone();
+        std::thread::Builder::new()
+            .name("tern-update-check".into())
+            .spawn(move || {
+                let result = updates::check().map_err(|error| error.to_string());
+                let _ = sender.try_send(Event::UpdateChecked(result));
+            })?;
+        self.update_check = Some(manual);
+        Ok(())
+    }
 }
 
 pub fn run(path: PathBuf, show_status: bool) -> Result<()> {
@@ -119,6 +139,9 @@ pub fn run(path: PathBuf, show_status: bool) -> Result<()> {
         https_handler: None,
         registration_pending: 0,
         received_url: false,
+        update_check: None,
+        last_announced_version: None,
+        update_window: None,
     }));
     application.run(move |cx| {
         let native_ready = {
@@ -140,6 +163,17 @@ pub fn run(path: PathBuf, show_status: bool) -> Result<()> {
         if show_status || !native_ready {
             status::open(&state, cx);
         }
+        let update_sender = state.borrow().sender.clone();
+        let timer = cx.background_executor().clone();
+        cx.spawn(async move |_| {
+            while update_sender
+                .try_send(Event::CheckUpdates { manual: false })
+                .is_ok()
+            {
+                timer.timer(Duration::from_secs(24 * 60 * 60)).await;
+            }
+        })
+        .detach();
         // No idle polling: native events and completion callbacks wake this task.
         cx.spawn(async move |cx| {
             while let Ok(event) = receiver.recv().await {
@@ -155,6 +189,7 @@ pub fn run(path: PathBuf, show_status: bool) -> Result<()> {
 
 fn process_event(event: Event, state: &SharedState, cx: &mut App) {
     let mut show = false;
+    let mut update = None;
     {
         let mut state = state.borrow_mut();
         match event {
@@ -174,6 +209,28 @@ fn process_event(event: Event, state: &SharedState, cx: &mut App) {
             Event::Reload => {
                 state.config.reload();
                 state.update_defaults();
+            }
+            Event::CheckUpdates { manual } => {
+                if state.check_updates(manual).is_err() && manual {
+                    update = Some(status::UpdateNotice::Failed(
+                        "Could not start the update check.".into(),
+                    ));
+                }
+            }
+            Event::UpdateChecked(result) => {
+                let manual = state.update_check.take().unwrap_or(false);
+                match result {
+                    Ok(Some(release))
+                        if manual
+                            || state.last_announced_version.as_ref() != Some(&release.version) =>
+                    {
+                        state.last_announced_version = Some(release.version.clone());
+                        update = Some(status::UpdateNotice::Available(release));
+                    }
+                    Ok(None) if manual => update = Some(status::UpdateNotice::Current),
+                    Err(error) if manual => update = Some(status::UpdateNotice::Failed(error)),
+                    _ => {}
+                }
             }
             Event::ClearError => state.last_error = None,
             Event::RegisterDefault if state.registration_pending == 0 => {
@@ -210,6 +267,9 @@ fn process_event(event: Event, state: &SharedState, cx: &mut App) {
     }
     if show {
         status::open(state, cx);
+    }
+    if let Some(notice) = update {
+        status::open_update(state, cx, notice);
     }
     cx.refresh_windows();
 }

@@ -30,7 +30,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -downloadCom
 
 `Cargo.lock` records the resolved dependencies and is kept alongside the source.
 App builds use `--locked`. The bundle gets a local ad-hoc
-signature; this is a personal build, without notarization or an updater.
+signature. Distribution signing and notarization are separate from this build.
 
 GPUI's legacy `block` dependency uses a small local compatibility patch to fix
 an invalid FFI static declaration and deprecated implicit C ABI syntax. Cargo
@@ -140,10 +140,35 @@ launch callback confirms dispatch, not page rendering or whether browser policie
 permit incognito. Chrome behavior with existing processes requires the manual
 checks below on each supported Chrome version.
 
-The app makes no network requests itself, stores no URL history, and does not
-write routine URL logs. Errors stay in the status window and can be dismissed.
+Tern stores no URL history and writes no routine URL logs. Update checks send
+the app version to GitHub, with no routing data or configuration. Errors stay in
+the status window and can be dismissed.
 The menu reads **Tern !** when configuration or operational errors need attention.
 The instance lock lives in `~/Library/Caches/dev.tern.Tern/instance.lock`.
+
+## Updates and releases
+
+Status and `tern --version` show the version from `Cargo.toml`. Packaging uses
+the same version for the app bundle. Tern checks the latest public stable
+release of `ryanlemes/tern` at startup and every 24 hours while running.
+Choose **Check for Updates…** in the menu for an immediate check.
+
+A newer release opens a popup with **View Release** and **Later**. Download
+the app archive from the release page, quit Tern, and replace the installed
+app with the extracted copy. Your TOML configuration stays in its usual location.
+
+To publish an update, bump `[package].version` in `Cargo.toml`, run
+`cargo update --offline -p tern` to record the new version in `Cargo.lock`,
+and run the full checks. Build the upload archive with macOS's `ditto`.
+
+```sh
+sh scripts/check.sh
+ditto -c -k --keepParent dist/Tern.app dist/Tern-macos-arm64.zip
+```
+
+Commit the version changes, then publish a public GitHub Release for that
+commit. Use a matching tag such as `v0.1.1`, mark it as the latest stable release,
+and attach `dist/Tern-macos-arm64.zip`. A Git tag alone does not trigger a popup.
 
 ## Development and verification
 
@@ -170,5 +195,5 @@ record, desktop smoke scenarios, and resource measurements still required.
 
 V1 excludes visual rule editing, other browsers' profiles/private modes, Safari
 private windows, URL rewriting, browser pickers, scripting, login-item management,
-signing for distribution, and automatic updates.
+distribution signing, and automatic installation of updates.
 

@@ -4,7 +4,10 @@ use gpui::{
     WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
 
-use super::{Event, SharedState, macos};
+use super::{
+    Event, SharedState, macos,
+    updates::{CURRENT_VERSION, Release},
+};
 
 actions!(tern, [CloseStatus, Quit]);
 
@@ -76,19 +79,9 @@ fn button(
     sender: Sender<Event>,
     event: fn() -> Event,
 ) -> impl IntoElement {
-    div()
-        .id(id)
-        .px_4()
-        .py_2()
-        .rounded_md()
-        .bg(rgb(0x253c38))
-        .text_color(rgb(0xe0f4e9))
-        .cursor_pointer()
-        .hover(|style| style.bg(rgb(0x34574d)))
-        .on_click(move |_, _, _| {
-            let _ = sender.try_send(event());
-        })
-        .child(text)
+    action_button(id, text, move |_, _| {
+        let _ = sender.try_send(event());
+    })
 }
 
 impl Render for StatusView {
@@ -152,7 +145,7 @@ impl Render for StatusView {
             .flex_col()
             .gap_1()
             .child(div().text_size(px(34.)).child("Tern"))
-            .child(label("Every link, the right browser."));
+            .child(label(format!("Version {CURRENT_VERSION}")));
         let registration = div()
             .flex()
             .flex_col()
@@ -228,4 +221,128 @@ impl Render for StatusView {
                 .children(error)
                 .child(label("Edit rules in TOML. Closing this window keeps Tern running in the menu bar.")))
     }
+}
+
+pub(super) enum UpdateNotice {
+    Available(Release),
+    Current,
+    Failed(String),
+}
+
+pub(super) fn open_update(state: &SharedState, cx: &mut App, notice: UpdateNotice) {
+    let existing = state.borrow_mut().update_window.take();
+    if let Some(window) = existing {
+        let _ = window.update(cx, |_, window, _| window.remove_window());
+    }
+    let bounds = Bounds::centered(None, size(px(440.), px(225.)), cx);
+    let result = cx.open_window(
+        WindowOptions {
+            window_bounds: Some(WindowBounds::Windowed(bounds)),
+            titlebar: Some(TitlebarOptions {
+                title: Some("Tern Updates".into()),
+                ..Default::default()
+            }),
+            is_resizable: false,
+            is_minimizable: false,
+            ..Default::default()
+        },
+        move |window, cx| {
+            cx.new(|cx| {
+                let focus = cx.focus_handle();
+                window.focus(&focus);
+                UpdateView { notice, focus }
+            })
+        },
+    );
+    match result {
+        Ok(window) => {
+            state.borrow_mut().update_window = Some(window);
+            cx.activate(true);
+        }
+        Err(error) => {
+            let mut state = state.borrow_mut();
+            state.record_error(format!("Could not open the update window: {error}"));
+            state.update_menu();
+        }
+    }
+}
+
+pub(super) struct UpdateView {
+    notice: UpdateNotice,
+    focus: FocusHandle,
+}
+
+impl Render for UpdateView {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let (title, message, release_url) = match &self.notice {
+            UpdateNotice::Available(release) => (
+                format!("Tern {} is available", release.version),
+                format!(
+                    "You have version {CURRENT_VERSION}. View the release on GitHub to download the update."
+                ),
+                Some(release.url()),
+            ),
+            UpdateNotice::Current => (
+                "Tern is up to date".into(),
+                format!("You have version {CURRENT_VERSION}."),
+                None,
+            ),
+            UpdateNotice::Failed(message) => {
+                ("Could not check for updates".into(), message.clone(), None)
+            }
+        };
+        let close_label = if release_url.is_some() {
+            "Later"
+        } else {
+            "Close"
+        };
+        div()
+            .id("update-notice")
+            .key_context("Status")
+            .track_focus(&self.focus)
+            .on_action(|_: &CloseStatus, window, _| window.remove_window())
+            .on_action(|_: &Quit, _, cx| cx.quit())
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap_4()
+            .p_6()
+            .bg(rgb(0x141b19))
+            .text_color(rgb(0xe9efec))
+            .text_size(px(14.))
+            .child(div().text_size(px(22.)).child(title))
+            .child(div().child(message))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .children(release_url.map(|url| {
+                        action_button("view-release", "View Release", move |window, cx| {
+                            cx.open_url(&url);
+                            window.remove_window();
+                        })
+                    }))
+                    .child(action_button("close-update", close_label, |window, _| {
+                        window.remove_window()
+                    })),
+            )
+    }
+}
+
+fn action_button(
+    id: &'static str,
+    title: &'static str,
+    action: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    div()
+        .id(id)
+        .px_4()
+        .py_2()
+        .rounded_md()
+        .bg(rgb(0x253c38))
+        .text_color(rgb(0xe0f4e9))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(0x34574d)))
+        .on_click(move |_, window, cx| action(window, cx))
+        .child(title)
 }

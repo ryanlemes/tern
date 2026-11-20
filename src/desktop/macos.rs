@@ -41,6 +41,10 @@ pub(super) enum Event {
     Status,
     OpenConfig,
     Reload,
+    CheckUpdates {
+        manual: bool,
+    },
+    UpdateChecked(Result<Option<super::updates::Release>, String>),
     ClearError,
     RegisterDefault,
     Quit,
@@ -111,6 +115,8 @@ define_class!(
         fn open_config(&self, _sender: Option<&AnyObject>) { self.send(Event::OpenConfig); }
         #[unsafe(method(reloadConfig:))]
         fn reload_config(&self, _sender: Option<&AnyObject>) { self.send(Event::Reload); }
+        #[unsafe(method(checkUpdates:))]
+        fn check_updates(&self, _sender: Option<&AnyObject>) { self.send(Event::CheckUpdates { manual: true }); }
         #[unsafe(method(registerDefault:))]
         fn register_default(&self, _sender: Option<&AnyObject>) { self.send(Event::RegisterDefault); }
         #[unsafe(method(quit:))]
@@ -189,6 +195,7 @@ impl NativeBridge {
             ("Open Configuration…", sel!(openConfig:), ""),
             ("Reload Configuration", sel!(reloadConfig:), ""),
             ("Set as Default Browser…", sel!(registerDefault:), ""),
+            ("Check for Updates…", sel!(checkUpdates:), ""),
             ("Quit Tern", sel!(quit:), "q"),
         ] {
             // SAFETY: Each selector is a menu action on the retained handler.
