@@ -157,18 +157,22 @@ A newer release opens a popup with **View Release** and **Later**. Download
 the app archive from the release page, quit Tern, and replace the installed
 app with the extracted copy. Your TOML configuration stays in its usual location.
 
-To publish an update, bump `[package].version` in `Cargo.toml`, run
-`cargo update --offline -p tern` to record the new version in `Cargo.lock`,
-and run the full checks. Build the upload archive with macOS's `ditto`.
+Pushing a stable version tag runs the [release workflow](.github/workflows/release.yml)
+on an Apple Silicon GitHub runner. It verifies that the tag matches
+`Cargo.toml`, runs the full checks, and attaches `Tern-macos-arm64.zip` to
+a draft GitHub Release.
 
-```sh
-sh scripts/check.sh
-ditto -c -k --keepParent dist/Tern.app dist/Tern-macos-arm64.zip
-```
+1. For the first release, use the current version. For updates, bump
+   `[package].version` in `Cargo.toml`, run `cargo update --offline -p tern`,
+   then commit and push both Cargo files.
+2. Tag the release commit and push the tag. For version `0.1.0`, run
+   `git tag -a v0.1.0 -m "Tern 0.1.0"` and `git push origin v0.1.0`.
+3. Open the draft in GitHub Releases. Review the notes, then download and
+   smoke test the ZIP. Publish it as the latest stable release when ready.
 
-Commit the version changes, then publish a public GitHub Release for that
-commit. Use a matching tag such as `v0.1.1`, mark it as the latest stable release,
-and attach `dist/Tern-macos-arm64.zip`. A Git tag alone does not trigger a popup.
+Tern shows the popup after a newer public stable release is published. The
+workflow uses the existing ad-hoc signing step. Developer ID signing and
+notarization need a separate release setup.
 
 ## Development and verification
 
