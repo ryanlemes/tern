@@ -157,22 +157,22 @@ A newer release opens a popup with **View Release** and **Later**. Download
 the app archive from the release page, quit Tern, and replace the installed
 app with the extracted copy. Your TOML configuration stays in its usual location.
 
-Pushing a stable version tag runs the [release workflow](.github/workflows/release.yml)
-on an Apple Silicon GitHub runner. It verifies that the tag matches
-`Cargo.toml`, runs the full checks, and attaches `Tern-macos-arm64.zip` to
-a draft GitHub Release.
+Every pull request merged into `main` runs the
+[release workflow](.github/workflows/release.yml) on Apple Silicon. It chooses
+the next patch after the highest stable Git tag, using the version in
+`Cargo.toml` as a minimum. It records the version in `Cargo.toml` and
+`Cargo.lock` on a release commit based on that exact merge. The release tag
+points to that commit, so releases can be reproduced without bot commits to
+`main`.
 
-1. For the first release, use the current version. For updates, bump
-   `[package].version` in `Cargo.toml`, run `cargo update --offline -p tern`,
-   then commit and push both Cargo files.
-2. Tag the release commit and push the tag. For version `0.1.0`, run
-   `git tag -a v0.1.0 -m "Tern 0.1.0"` and `git push origin v0.1.0`.
-3. Open the draft in GitHub Releases. Review the notes, then download and
-   smoke test the ZIP. Publish it as the latest stable release when ready.
+The workflow runs the full checks, builds and verifies the app, uploads
+`Tern-macos-arm64.zip`, and publishes a GitHub Release. Tern's update popup
+uses the latest public stable release. A delayed run for older source can
+publish its archive without replacing the latest release.
 
-Tern shows the popup after a newer public stable release is published. The
-workflow uses the existing ad-hoc signing step. Developer ID signing and
-notarization need a separate release setup.
+If a release run fails, re-run it from the Actions tab. A run that already
+pushed its tag resumes with the same version. The workflow uses ad-hoc signing.
+Developer ID signing and notarization need a separate release setup.
 
 ## Development and verification
 

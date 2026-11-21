@@ -1,18 +1,19 @@
-name: Draft macOS release
+name: Publish macOS release
 
 on:
-  push:
-    tags:
-      - 'v[0-9]+.[0-9]+.[0-9]+'
+  pull_request_target:
+    branches: [main]
+    types: [closed]
 
 permissions:
   contents: write
 
-concurrency:
-  group: release-${{ github.ref }}
-
 jobs:
   release:
+    if: github.event.pull_request.merged == true
+    concurrency:
+      group: tern-release
+      queue: max
     runs-on: macos-15
     timeout-minutes: 45
     env:
@@ -24,21 +25,26 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
+          # Fetch trusted main. The build never checks out the PR head ref.
+          ref: main
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Select merged commit
+        env:
+          MERGED_COMMIT: ${{ github.event.pull_request.merge_commit_sha }}
+        run: |
+          git merge-base --is-ancestor "$MERGED_COMMIT" HEAD
+          git checkout --detach "$MERGED_COMMIT"
 
       - name: Set up Rust
         run: |
           rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal --component rustfmt --component clippy
           rustc --version
 
-      - name: Verify tag matches Cargo version
-        run: |
-          version=$(cargo metadata --locked --no-deps --format-version 1 |
-            python3 -c 'import json, sys; print(next(p["version"] for p in json.load(sys.stdin)["packages"] if p["name"] == "tern"))')
-          if [[ "$GITHUB_REF_NAME" != "v$version" ]]; then
-            echo "::error::Release tag must be v$version to match Cargo.toml"
-            exit 1
-          fi
+      - name: Prepare the next patch version
+        id: version
+        run: python3 scripts/prepare-release.py
 
       - name: Set up Xcode and Metal
         run: |
@@ -55,15 +61,33 @@ jobs:
         run: sh scripts/check.sh
 
       - name: Package Apple Silicon ZIP
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
+          test "$(dist/Tern.app/Contents/MacOS/tern --version)" = "tern ${TAG#v}"
+          test "$(plutil -extract CFBundleShortVersionString raw dist/Tern.app/Contents/Info.plist)" = "${TAG#v}"
           codesign --verify --strict dist/Tern.app
           ditto -c -k --keepParent dist/Tern.app dist/Tern-macos-arm64.zip
           unzip -tq dist/Tern-macos-arm64.zip
 
-      - name: Create draft GitHub release
+      - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          LATEST: ${{ steps.version.outputs.latest }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/Tern-macos-arm64.zip \
-            --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes \
-            --title "Tern ${GITHUB_REF_NAME#v}"
+          gh auth setup-git
+          git push origin "refs/tags/$TAG"
+
+          if draft=$(gh release view "$TAG" --json isDraft --jq .isDraft); then
+            if [[ "$draft" == false ]]; then
+              echo "$TAG is already published."
+              exit 0
+            fi
+          else
+            gh release create "$TAG" --verify-tag --draft --generate-notes \
+              --title "Tern ${TAG#v}"
+          fi
+
+          gh release upload "$TAG" dist/Tern-macos-arm64.zip --clobber
+          gh release edit "$TAG" --draft=false --latest="$LATEST"
