@@ -6,6 +6,7 @@
     <key>CFBundleDisplayName</key><string>Tern</string>
     <key>CFBundleName</key><string>Tern</string>
     <key>CFBundleExecutable</key><string>tern</string>
+    <key>CFBundleIconFile</key><string>Tern.icns</string>
     <key>CFBundleIdentifier</key><string>dev.tern.Tern</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>LSMinimumSystemVersion</key><string>13.0</string>

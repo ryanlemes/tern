@@ -24,7 +24,9 @@ if not binary.is_file():
 contents = root / "dist" / "Tern.app" / "Contents"
 (contents / "MacOS").mkdir(parents=True, exist_ok=True)
 (contents / "Resources").mkdir(exist_ok=True)
+
 shutil.copy2(binary, contents / "MacOS" / "tern")
+shutil.copy2(root / "packaging" / "Tern.icns", contents / "Resources")
 shutil.copy2(root / "config.example.toml", contents / "Resources")
 shutil.copy2(root / "LICENSE", contents / "Resources")
 with (root / "packaging" / "Info.plist").open("rb") as source:
