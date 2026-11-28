@@ -1,7 +1,7 @@
 use async_channel::Sender;
 use gpui::{
-    App, Bounds, Context, FocusHandle, IntoElement, Render, SharedString, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
+    App, Bounds, Context, Div, FocusHandle, FontWeight, IntoElement, Render, SharedString,
+    TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
 };
 
 use super::{
@@ -10,6 +10,12 @@ use super::{
 };
 
 actions!(tern, [CloseStatus, Quit]);
+
+const STATUS_TEXT: u32 = 0xe9efec;
+const STATUS_MUTED: u32 = 0xa1afaa;
+const STATUS_BORDER: u32 = 0x303b37;
+const STATUS_READY: u32 = 0x8cd4b1;
+const STATUS_WARNING: u32 = 0xf2bb8c;
 
 pub(super) fn open(state: &SharedState, cx: &mut App) {
     let existing = state.borrow().status_window;
@@ -26,7 +32,7 @@ pub(super) fn open(state: &SharedState, cx: &mut App) {
         WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
                 None,
-                size(px(600.), px(680.)),
+                size(px(560.), px(660.)),
                 cx,
             ))),
             titlebar: Some(TitlebarOptions {
@@ -65,12 +71,28 @@ pub(super) struct StatusView {
     focus_handle: FocusHandle,
 }
 
-fn label(text: impl Into<SharedString>) -> impl IntoElement {
-    let text: SharedString = text.into();
+fn detail(text: impl Into<SharedString>) -> Div {
     div()
         .text_size(px(12.))
-        .text_color(rgb(0x889493))
-        .child(text)
+        .line_height(px(16.))
+        .text_color(rgb(STATUS_MUTED))
+        .child(text.into())
+}
+
+fn section(title: &'static str) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .border_t_1()
+        .border_color(rgb(STATUS_BORDER))
+        .pt_4()
+        .child(
+            div()
+                .font_weight(FontWeight::MEDIUM)
+                .text_size(px(16.))
+                .child(title),
+        )
 }
 
 fn button(
@@ -79,18 +101,39 @@ fn button(
     sender: Sender<Event>,
     event: fn() -> Event,
 ) -> impl IntoElement {
-    action_button(id, text, move |_, _| {
-        let _ = sender.try_send(event());
-    })
+    div()
+        .id(id)
+        .px_3()
+        .py_1()
+        .min_h(px(32.))
+        .flex()
+        .items_center()
+        .rounded(px(8.))
+        .border_1()
+        .border_color(rgb(STATUS_BORDER))
+        .bg(rgb(0x202a26))
+        .text_size(px(13.))
+        .text_color(rgb(STATUS_TEXT))
+        .cursor_pointer()
+        .hover(|style| style.bg(rgb(0x2c3a34)))
+        .active(|style| style.bg(rgb(0x18211d)))
+        .on_click(move |_, _, _| {
+            let _ = sender.try_send(event());
+        })
+        .child(text)
 }
 
 impl Render for StatusView {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.borrow();
-        let default_text = if state.is_default() {
-            "Ready to route your links"
+        let is_default = state.is_default();
+        let pending = state.registration_pending > 0;
+        let routing_status = if pending {
+            "Waiting for macOS…"
+        } else if is_default {
+            "Tern is the default browser"
         } else {
-            "Set Tern as your default browser"
+            "Default browser setup needed"
         };
         let config_text = match (state.config.loaded(), state.config.error()) {
             (_, None) => "Configuration is valid",
@@ -106,75 +149,104 @@ impl Render for StatusView {
             .targets()
             .iter()
             .map(|(name, target)| {
-                let mut detail = target.bundle_id.clone();
+                let mut target_detail = target.bundle_id.clone();
                 if let Some(profile) = &target.profile {
-                    detail.push_str(&format!(" · {profile}"));
+                    target_detail.push_str(&format!(" · {profile}"));
                 }
                 if target.incognito {
-                    detail.push_str(" · Incognito");
+                    target_detail.push_str(" · Incognito");
                 }
                 let installed = macos::installed(&target.bundle_id);
                 div()
                     .flex()
-                    .flex_col()
-                    .gap_1()
-                    .py_3()
-                    .border_b_1()
-                    .border_color(rgb(0x293230))
+                    .items_start()
+                    .gap_4()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(rgb(STATUS_BORDER))
                     .child(
                         div()
                             .flex()
-                            .justify_between()
-                            .child(name.clone())
-                            .child(label(if installed {
-                                "Installed"
-                            } else {
-                                "Not installed"
-                            })),
+                            .flex_col()
+                            .min_w_0()
+                            .flex_1()
+                            .child(div().font_weight(FontWeight::MEDIUM).child(name.clone()))
+                            .child(detail(target_detail)),
                     )
-                    .child(label(detail))
+                    .child(if installed {
+                        detail("Installed")
+                    } else {
+                        detail("Not installed").text_color(rgb(STATUS_WARNING))
+                    })
             })
             .collect();
-        let handlers = format!(
-            "HTTP: {}  ·  HTTPS: {}",
-            state.http_handler.as_deref().unwrap_or("Unknown"),
-            state.https_handler.as_deref().unwrap_or("Unknown")
-        );
         let header = div()
             .flex()
-            .flex_col()
-            .gap_1()
-            .child(div().text_size(px(34.)).child("Tern"))
-            .child(label(format!("Version {CURRENT_VERSION}")));
+            .items_center()
+            .justify_between()
+            .child(
+                div()
+                    .text_size(px(24.))
+                    .line_height(px(28.))
+                    .font_weight(FontWeight::MEDIUM)
+                    .child("Status"),
+            )
+            .child(detail(format!("Version {CURRENT_VERSION}")));
         let registration = div()
             .flex()
             .flex_col()
-            .gap_3()
-            .child(div().text_size(px(19.)).child(default_text))
-            .child(label(handlers))
-            .child(button(
-                "set-default",
-                if state.registration_pending > 0 {
-                    "Waiting for macOS…"
-                } else {
-                    "Set as Default Browser"
-                },
-                sender.clone(),
-                || Event::RegisterDefault,
-            ));
-        let configuration = div()
-            .flex()
-            .flex_col()
             .gap_2()
-            .child(div().text_size(px(19.)).child("Configuration"))
-            .child(config_text)
-            .child(label(state.config.path().display().to_string()))
-            .child(label(format!(
-                "{} rules · Fallback: {}",
-                state.config.active().rule_count(),
+            .p_3()
+            .rounded(px(12.))
+            .border_1()
+            .border_color(rgb(STATUS_BORDER))
+            .bg(rgb(0x1c2622))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().size(px(8.)).rounded_full().bg(rgb(if pending {
+                        STATUS_MUTED
+                    } else if is_default {
+                        STATUS_READY
+                    } else {
+                        STATUS_WARNING
+                    })))
+                    .child(div().font_weight(FontWeight::MEDIUM).child(routing_status)),
+            )
+            .child(
+                div().flex().flex_wrap().gap_x_4().gap_y_1().children(
+                    [
+                        ("HTTP", &state.http_handler),
+                        ("HTTPS", &state.https_handler),
+                    ]
+                    .map(|(scheme, handler)| {
+                        detail(format!(
+                            "{scheme}  {}",
+                            handler.as_deref().unwrap_or("Unknown")
+                        ))
+                    }),
+                ),
+            )
+            .children((!is_default && !pending).then(|| {
+                div().flex().child(button(
+                    "set-default",
+                    "Set as Default Browser",
+                    sender.clone(),
+                    || Event::RegisterDefault,
+                ))
+            }));
+        let rule_count = state.config.active().rule_count();
+        let rule_label = if rule_count == 1 { "rule" } else { "rules" };
+        let configuration = section("Configuration")
+            .child(div().child(config_text))
+            .child(detail(state.config.path().display().to_string()))
+            .child(detail(format!(
+                "{rule_count} {rule_label} · Fallback: {}",
                 state.config.active().fallback()
             )))
-            .children(config_error.map(|error| div().text_color(rgb(0xf2bb8c)).child(error)))
+            .children(config_error.map(|error| detail(error).text_color(rgb(STATUS_WARNING))))
             .child(
                 div()
                     .flex()
@@ -189,37 +261,53 @@ impl Render for StatusView {
                         Event::Reload
                     })),
             );
-        let browsers = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(div().text_size(px(19.)).child("Browser targets"))
-            .children(targets);
+        let browsers = section("Browser targets").child(div().children(targets));
         let error = last_error.map(|error| {
             div()
                 .flex()
                 .flex_col()
-                .gap_3()
-                .p_4()
-                .rounded_md()
+                .gap_2()
+                .p_3()
+                .rounded(px(12.))
                 .bg(rgb(0x382923))
-                .text_color(rgb(0xf2bb8c))
-                .child(format!("Latest error\n{error}"))
-                .child(button("dismiss-error", "Dismiss", sender, || {
-                    Event::ClearError
-                }))
+                .text_color(rgb(STATUS_WARNING))
+                .child(div().font_weight(FontWeight::MEDIUM).child("Latest error"))
+                .child(div().child(error))
+                .child(
+                    div()
+                        .flex()
+                        .child(button("dismiss-error", "Dismiss", sender, || {
+                            Event::ClearError
+                        })),
+                )
         });
-        div().id("status")
+        div()
+            .id("status")
             .key_context("Status")
             .track_focus(&self.focus_handle)
             .on_action(|_: &CloseStatus, window, _| window.remove_window())
             .on_action(|_: &Quit, _, cx| cx.quit())
-            .size_full().overflow_y_scroll()
-            .bg(rgb(0x141b19)).text_color(rgb(0xe9efec)).text_size(px(14.)).p_8()
-            .child(div().flex().flex_col().gap_6()
-                .child(header).child(registration).child(configuration).child(browsers)
-                .children(error)
-                .child(label("Edit rules in TOML. Closing this window keeps Tern running in the menu bar.")))
+            .size_full()
+            .overflow_y_scroll()
+            .bg(rgb(0x141b19))
+            .text_color(rgb(STATUS_TEXT))
+            .text_size(px(14.))
+            .line_height(px(20.))
+            .p_6()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_4()
+                    .child(header)
+                    .child(registration)
+                    .child(configuration)
+                    .child(browsers)
+                    .children(error)
+                    .child(detail(
+                        "Tern stays in the menu bar when you close this window.",
+                    )),
+            )
     }
 }
 
