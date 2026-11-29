@@ -1,72 +1,53 @@
 # Tern
 
-**Every link, the right browser.**
+Tern is a macOS menu bar app that chooses which browser opens a web link.
+For example, open GitHub in a Chrome work profile and send everything else
+to Safari.
 
-A macOS browser router written in Rust. Tern lives in the menu bar, matches links
-against TOML rules, and opens the selected browser. A GPUI status window provides
-setup actions, configuration status, and errors.
+## Install Tern
 
-## Build and install
+Tern targets Apple Silicon Macs running macOS 13 or later. See the
+[verification record](docs/verification.md) for the versions tested.
 
-Requires Apple Silicon macOS 13+, stable Rust (1.89 or newer), full Xcode with the
-macOS SDK and Metal tools, and network access for the initial Cargo dependency
-download. GPUI is pinned to `0.2.2`; it does not require cloning the Zed repository.
+If you have access to the
+[latest GitHub release](https://github.com/ryanlemes/tern/releases/latest),
+download `Tern-macos-arm64.zip` from its assets, unzip it, and move `Tern.app`
+to your Applications folder. Open the app and look for Tern in the menu bar.
+Release builds are ad-hoc signed, so macOS may ask you to approve the app
+before opening it.
 
-```sh
-sh scripts/check.sh          # format, Clippy, tests, release build, app bundle
-sh scripts/install-app.sh    # builds and copies into ~/Applications
-open "$HOME/Applications/Tern.app"
-```
+If you already have the source or the archive is unavailable, follow
+[Build from source](#build-from-source).
 
-The scripts select `/Applications/Xcode.app/Contents/Developer` for their own
-processes when available. They do not change your global `xcode-select` setting.
-If Xcode is elsewhere, set `DEVELOPER_DIR` before running them. Verify the Metal
-component with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun metal --version`.
-If it is missing, install it with:
+## Set up your first rule
 
-```sh
-DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -downloadComponent MetalToolchain
-```
+1. Open the Tern menu and choose **Edit Configuration…**. A new configuration
+   starts with Safari as the fallback.
+2. In **Browser Targets**, click **Add Target**. Name it `work`, choose
+   Google Chrome from the installed browsers, and click **Apply to Draft**.
+   If you use another browser, choose it here instead.
+3. In **Rules**, click **Add Rule**. Enter `github.com` in **Domain**, select
+   `work` under **Open in**, and click **Apply to Draft**.
+4. In **Test a Link**, enter `https://github.com/` and click **Test Link**.
+   Check that it selects `work`, then click **Save Changes**.
+5. Choose **Set as Default Browser…** from the Tern menu and confirm the macOS
+   prompt. Click a link from another app to try it. Tern's status window shows
+   the current HTTP and HTTPS handlers.
 
-`Cargo.lock` records the resolved dependencies and is kept alongside the source.
-App builds use `--locked`. The bundle gets a local ad-hoc
-signature. Distribution signing and notarization are separate from this build.
+Rules run from top to bottom. The first rule whose conditions all match wins.
+Use **Move Up** and **Move Down** to set priority. If no rule matches, Tern
+uses the default target you chose as the fallback.
 
-GPUI's legacy `block` dependency uses a small local compatibility patch to fix
-an invalid FFI static declaration and deprecated implicit C ABI syntax. Cargo
-applies it automatically; keep `vendor/block` with the source. See
-[the patch notes](vendor/block/PATCH.md). The full check script also exercises
-its Blocks runtime tests and rejects future-incompatibility warnings in that crate.
+Closing the status window leaves Tern in the menu bar. Open the Tern menu to
+return to the window or quit the app. While Tern is the default browser, macOS
+can start it again when you click a link. To switch back to another browser,
+choose it as your default in macOS System Settings.
 
-Open Tern's menu bar item and choose **Edit Configuration…**. Add destinations
-under **Browser Targets**, then use **Rules** to decide which links go where.
-With no configuration file, the draft starts with Safari as the fallback.
-Use **Test a Link** to check the draft and **Save Changes** to activate it.
-Then choose **Set as Default Browser** and accept the macOS prompt.
-Registration is requested for HTTP and HTTPS; the status window shows both actual
-handlers. It can also be set through System Settings → Desktop & Dock → Default
-web browser.
+## Configure browsers and rules
 
-Tern stays running when its window closes. Quit through the menu or press ⌘Q in
-the status window. It launches on demand when macOS sends it a link after quitting;
-there is no login item. To replace an installed build, quit Tern and replace the
-app with `dist/Tern.app` in Finder. The install script refuses to overwrite an
-existing app automatically.
-
-## Configuration
-
-The Configuration window supports every routing setting. Use **Move Up** and
-**Move Down** to change rule priority. All conditions in a rule must match.
-Browser targets can select an installed browser or use a bundle ID. Chrome
-targets also have profile and incognito options. **Test a Link** previews the
-matching rule and destination, including the fallback, without opening a browser.
-
-Choose **Open TOML in Editor…** to edit the same file directly. The visual editor
-preserves comments and formatting on untouched entries. If the file changes
-while the window has a draft, saving asks you to reload the file first.
-
-The default path is `~/.config/tern/config.toml`. See
-[config.example.toml](config.example.toml) for a complete example.
+Choose **Open TOML in Editor…** to edit the same configuration file at
+`~/.config/tern/config.toml`. Here is the TOML version of the setup above.
+See [config.example.toml](config.example.toml) for more examples.
 
 ```toml
 fallback = "safari"
@@ -76,141 +57,111 @@ bundle_id = "com.apple.Safari"
 
 [targets.work]
 bundle_id = "com.google.Chrome"
-profile = "Profile 1"
-
-[targets.private]
-bundle_id = "com.google.Chrome"
-incognito = true
 
 [[rules]]
-name = "GitHub in work profile"
+name = "GitHub in Chrome"
 host = "github.com"
 target = "work"
-
-[[rules]]
-name = "Work links from Slack"
-host = "example.org"
-include_subdomains = true
-source_app = "com.tinyspeck.slackmacgap"
-target = "work"
 ```
 
-- Rules are evaluated top to bottom. The first match wins; otherwise `fallback`
-  is used. Every supplied condition in a rule must match.
-- `host` is exact by default. `include_subdomains = true` also matches real
-  subdomains, never lookalike suffixes such as `notexample.org`.
-- Hosts are case-insensitive and support international domain names and IP
-  addresses. Write IPv6 addresses with brackets. IP rules cannot include subdomains.
-- `url_pattern` matches the **entire original URL**, case-sensitively. `*` matches
-  any sequence, `?` one character, and `\` escapes the next character. There are no
-  character classes. Use TOML literal strings to escape a query delimiter:
-  `url_pattern = 'https://example.org/search\?q=*'`.
-- `source_app` uses the sender's bundle ID when macOS provides it. Intermediaries
-  may appear as the sender; unknown sources skip source-dependent rules. Tern does
-  not infer the source from the foreground app.
-- Browser targets use bundle IDs. Only Google Chrome supports `profile` and
-  `incognito` in v1. These fields can be combined.
-- Chrome's `profile` is a **directory name**, not a display name or full path.
-  Find it in `chrome://version` under **Profile Path**. The directory must exist
-  under `~/Library/Application Support/Google/Chrome/`. Tern does not create profiles.
+- Use `host` for an exact domain. Add `include_subdomains = true` to match
+  its subdomains as well.
+- Use `source_app` to match the sending app's bundle ID. A source-specific rule
+  requires macOS to report a matching sender.
+- Use `url_pattern` to match the entire original URL. Patterns are
+  case-sensitive. A `*` matches any sequence, a `?` matches one character,
+  and a backslash escapes the next character. For example,
+  `url_pattern = 'https://example.org/search\?q=*'` matches a search URL
+  with a literal question mark.
+- Google Chrome supports `profile` and `incognito = true` on a browser target.
+  To find the profile directory name, open `chrome://version` in that profile
+  and use the final part of **Profile Path**, such as `Profile 1`. The profile
+  must already exist.
 
-Configuration is checked before activation. Edits reload before the next link
-when file metadata changes, or immediately using **Reload Configuration**. Invalid
-edits retain the last valid configuration and show an error. With no valid
-configuration at startup, Tern temporarily uses Safari.
+Tern reloads changed settings before routing the next link. Choose
+**Reload Configuration** to apply an external edit immediately. If an edit
+is invalid, Tern shows the error and keeps using the last valid settings.
+If it starts without valid settings, it uses Safari.
 
-## Command line
+If an ordinary browser fails to launch, Tern tries Safari once. If a target
+specifies a profile or incognito mode and the launch fails, Tern reports the
+error. Tern handles HTTP and HTTPS and keeps no URL history.
+
+## Build from source
+
+### Requirements
+
+- An Apple Silicon Mac running macOS 13 or later.
+- Git to clone the repository.
+- Rust 1.89 or later and Cargo. `rustc --version` and `cargo --version`
+  show your installed versions.
+- Python 3 for the app packaging script. Check it with `python3 --version`.
+- Full Xcode with the macOS SDK and Metal Toolchain.
+- Internet access for the first Cargo dependency download.
+
+With Xcode in the standard location, run this command to check for Metal.
 
 ```sh
-cargo run --no-default-features -- example-config
-cargo run --no-default-features -- --config config.example.toml validate
-cargo run --no-default-features -- --config config.example.toml explain https://github.com
-cargo run --no-default-features -- explain https://docs.example.org --source com.tinyspeck.slackmacgap
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcrun metal --version
 ```
 
-`--no-default-features` builds the CLI without the desktop/Metal stack. Cargo still
-needs registry metadata to resolve the dependency graph. The installed executable
-is `~/Applications/Tern.app/Contents/MacOS/tern` and supports the same commands.
-`tern status` starts the app with its window open when no instance is running;
-use the menu bar item or `open -a Tern` to reopen an existing instance.
-
-`--config <path>` overrides the configuration path. Validation and explanation
-never change defaults or launch browsers. Validation checks configuration syntax
-and references, not whether the configured apps are currently installed.
-
-## Dispatch and privacy
-
-Tern only accepts HTTP/HTTPS and preserves the original URL when dispatching.
-Ordinary browsers open through explicit Launch Services destinations. Chrome
-profiles/incognito use a fresh launch request so Chrome receives the arguments,
-including when it forwards the request to an already-running process.
-
-If an ordinary target fails, Tern tries Safari once. If a requested profile or
-incognito context fails, the app reports the error instead of opening another
-context. Missing profiles are caught before launching Chrome. A successful macOS
-launch callback confirms dispatch, not page rendering or whether browser policies
-permit incognito. Chrome behavior with existing processes requires the manual
-checks below on each supported Chrome version.
-
-Tern stores no URL history and writes no routine URL logs. Update checks send
-the app version to GitHub, with no routing data or configuration. Errors stay in
-the status window and can be dismissed.
-The Tern menu bar item shows a warning icon when configuration or operational
-errors need attention.
-The instance lock lives in `~/Library/Caches/dev.tern.Tern/instance.lock`.
-
-## Updates and releases
-
-Status and `tern --version` show the version from `Cargo.toml`. Packaging uses
-the same version for the app bundle. Tern checks the latest public stable
-release of `ryanlemes/tern` at startup and every 24 hours while running.
-Choose **Check for Updates…** in the menu for an immediate check.
-
-A newer release opens a popup with **View Release** and **Later**. Download
-the app archive from the release page, quit Tern, and replace the installed
-app with the extracted copy. Your TOML configuration stays in its usual location.
-
-Every pull request merged into `main` runs the
-[release workflow](.github/workflows/release.yml) on Apple Silicon. It chooses
-the next patch after the highest stable Git tag, using the version in
-`Cargo.toml` as a minimum. It records the version in `Cargo.toml` and
-`Cargo.lock` on a release commit based on that exact merge. The release tag
-points to that commit, so releases can be reproduced without bot commits to
-`main`.
-
-The workflow runs the full checks, builds and verifies the app, uploads
-`Tern-macos-arm64.zip`, and publishes a GitHub Release. Tern's update popup
-uses the latest public stable release. A delayed run for older source can
-publish its archive without replacing the latest release.
-
-If a release run fails, re-run it from the Actions tab. A run that already
-pushed its tag resumes with the same version. The workflow uses ad-hoc signing.
-Developer ID signing and notarization need a separate release setup.
-
-## Development and verification
+If the Metal Toolchain is missing, install it with this command.
 
 ```sh
-cargo test --locked --no-default-features                # library and CLI tests without Xcode or Metal
-cargo bench --locked --no-default-features --bench routing
-sh scripts/check.sh                                      # check both builds and package the app
+DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild -downloadComponent MetalToolchain
 ```
 
-The single Cargo package contains a portable library and CLI. The macOS event
-loop lives in `src/desktop.rs`, with AppKit integration and the status window
-under `src/desktop/`.
-Cargo discovers CLI integration tests in `tests/` and the routing benchmark in
-`benches/`. The bundle template lives in `packaging/`, with build and install
-scripts in `scripts/`.
+If Xcode is installed elsewhere, set `DEVELOPER_DIR` to the
+`Contents/Developer` directory inside your Xcode app before running these
+commands or the build scripts.
 
-Routing/configuration and dispatch policy are independent of Cocoa and GPUI.
-The desktop uses one GPUI/AppKit event loop and an event-driven channel; there is
-no idle polling, hidden rendering window, embedded web engine, or separate async
-runtime. The status window is released when closed.
+### Build and install
 
-See [docs/verification.md](docs/verification.md) for the current verification
-record, desktop smoke scenarios, and resource measurements still required.
+```sh
+git clone https://github.com/ryanlemes/tern.git
+cd tern
+sh scripts/build-app.sh
+```
 
-V1 excludes visual rule editing, other browsers' profiles/private modes, Safari
-private windows, URL rewriting, browser pickers, scripting, login-item management,
-distribution signing, and automatic installation of updates.
+The script uses the locked Cargo dependencies and builds an ad-hoc-signed
+`dist/Tern.app`. Move that bundle to Applications and open it. For a fresh
+install, `sh scripts/install-app.sh` builds and copies the app to
+`~/Applications/Tern.app`. If a copy is already installed, quit Tern and
+replace the old bundle in Finder.
 
+## Use the command line
+
+The portable CLI can validate a configuration or explain where a link would
+go. Build it from the repository root with Rust and Cargo:
+
+```sh
+cargo build --locked --no-default-features
+```
+
+```sh
+./target/debug/tern example-config
+./target/debug/tern --config config.example.toml validate
+./target/debug/tern --config config.example.toml explain 'https://github.com/'
+./target/debug/tern --config config.example.toml explain 'https://docs.example.org/' --source com.tinyspeck.slackmacgap
+```
+
+With no `--config` option, `validate` and `explain` read your usual
+configuration. Both commands leave your browser settings alone.
+`validate` checks the file and its target references. `explain` shows the
+selected rule and target without opening a browser.
+
+The installed app includes the same CLI at
+`Tern.app/Contents/MacOS/tern` inside your Applications folder.
+
+## Updates and development
+
+Choose **Check for Updates…** from the Tern menu to check GitHub for a new
+release. To update, quit Tern and replace the installed app with the version
+from the release. Your configuration stays at `~/.config/tern/config.toml`.
+
+Run `cargo test --locked --no-default-features` for the portable tests.
+On a Mac with Xcode and Metal, run `sh scripts/check.sh` for formatting,
+linting, tests, and an app build. See [AGENTS.md](AGENTS.md) for the source
+layout and [docs/verification.md](docs/verification.md) for desktop checks.
+
+Tern is released under the [MIT License](LICENSE).
