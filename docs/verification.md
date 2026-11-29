@@ -89,8 +89,8 @@ Use harmless test URLs and existing Chrome profiles. The tester explicitly choos
 when to set Tern as the default browser.
 
 1. Build and install Tern.app. Launch manually with no configuration; verify the
-   setup window, menu bar item, and absence of a Dock icon. Create configuration
-   through Open Configuration, edit it, and reload.
+   setup window, menu bar item, and absence of a Dock icon. Open Edit Configuration
+   and save the initial Safari fallback. Use the TOML editor and reload the file.
 2. Request default-browser registration and check HTTP and HTTPS independently.
    Also test declining the system prompt and partially successful registration.
 3. Close the status window and confirm the process remains resident. Reopen it
@@ -111,6 +111,23 @@ when to set Tern as the default browser.
    a cold launch with invalid configuration uses Safari and shows the error in Status.
 9. Open a second binary instance and confirm it exits without creating another
    menu bar item. Reopening the bundled app should use the existing instance.
+
+### Visual configuration checks
+
+Use a temporary TOML path with `tern --config <path> status` while no other Tern
+instance is running. Create a Chrome target, add two rules for the same domain,
+and move one rule above the other. Confirm **Test a Link** reports the new winner
+before saving and produces the same result as `tern --config <path> explain` after
+saving. Test with and without a source app and with an unmatched domain.
+
+Use Tab to navigate, paste a test URL with ⌘V, and save with ⌘S. Use ⌘Q with
+an unsaved edit and confirm Tern prompts before quitting. Reopen the editor and verify the
+same rule order, profile, and incognito settings. Rename a target and confirm
+that its rule and fallback references follow it. Attempt to delete a referenced
+target. Edit the file externally while a draft is open, try to save, and check
+that both the draft and the disk changes survive. Verify **Reload from Disk**
+asks before discarding the draft. Introduce invalid TOML and check that the
+Configuration window points to the error and lets you reopen TOML and recover.
 
 ### Update checks
 

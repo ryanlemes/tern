@@ -9,8 +9,8 @@ use async_channel::Sender;
 use gpui::{App, Application, KeyBinding, WindowHandle};
 
 use self::{
-    macos::{Event, NativeBridge},
-    status::{CloseStatus, Quit, StatusView},
+    macos::{Editor, EditorCommand, EditorEffect, Event, NativeBridge},
+    status::{CloseStatus, NextControl, PreviousControl, Quit, StatusView},
 };
 use tern::{
     APP_ID,
@@ -27,6 +27,7 @@ struct State {
     _lock: File,
     native: NativeBridge,
     status_window: Option<WindowHandle<StatusView>>,
+    editor: Option<Editor>,
     last_error: Option<String>,
     http_handler: Option<String>,
     https_handler: Option<String>,
@@ -134,6 +135,7 @@ pub fn run(path: PathBuf, show_status: bool) -> Result<()> {
         _lock: lock,
         native,
         status_window: None,
+        editor: None,
         last_error: None,
         http_handler: None,
         https_handler: None,
@@ -157,6 +159,8 @@ pub fn run(path: PathBuf, show_status: bool) -> Result<()> {
         cx.bind_keys([
             KeyBinding::new("cmd-w", CloseStatus, Some("Status")),
             KeyBinding::new("cmd-q", Quit, Some("Status")),
+            KeyBinding::new("tab", NextControl, Some("Status")),
+            KeyBinding::new("shift-tab", PreviousControl, Some("Status")),
         ]);
         state.borrow_mut().update_defaults();
         state.borrow().update_menu();
@@ -200,12 +204,22 @@ fn process_event(event: Event, state: &SharedState, cx: &mut App) {
                 state.update_defaults();
                 show = true;
             }
-            Event::OpenConfig => {
-                if let Err(error) = macos::open_config(state.config.path()) {
-                    state.record_error(format!("Cannot open configuration: {error:#}"));
-                }
-                state.config.reload();
+            Event::EditConfig => {
+                let State {
+                    config,
+                    editor,
+                    sender,
+                    ..
+                } = &mut *state;
+                editor
+                    .get_or_insert_with(|| Editor::new(config.path().to_owned(), sender.clone()))
+                    .show();
             }
+            Event::Configuration(command) => {
+                state.edit_configuration(command, cx);
+                return;
+            }
+            Event::OpenToml => state.open_toml(),
             Event::Reload => {
                 state.config.reload();
                 state.update_defaults();
@@ -261,6 +275,9 @@ fn process_event(event: Event, state: &SharedState, cx: &mut App) {
                 state.dispatch_failure(&bundle_id, safari_url.as_deref(), &error);
             }
             Event::Error(error) => state.record_error(error),
+            Event::Quit if state.editor.is_some() => {
+                state.edit_configuration(EditorCommand::Quit, cx);
+            }
             Event::Quit => cx.quit(),
         }
         state.update_menu();
@@ -272,4 +289,41 @@ fn process_event(event: Event, state: &SharedState, cx: &mut App) {
         status::open_update(state, cx, notice);
     }
     cx.refresh_windows();
+}
+
+impl State {
+    fn open_toml(&mut self) {
+        if let Err(error) = macos::open_config(self.config.path()) {
+            self.record_error(format!("Cannot open TOML: {error:#}"));
+        }
+        self.config.reload();
+    }
+
+    fn edit_configuration(&mut self, command: EditorCommand, cx: &mut App) {
+        let Some(editor) = self.editor.as_mut() else {
+            return;
+        };
+        match editor.handle(command, &mut self.config) {
+            EditorEffect::None => {}
+            EditorEffect::RefreshStatus => {
+                self.update_menu();
+                cx.refresh_windows();
+            }
+            EditorEffect::Close => {
+                if let Some(editor) = self.editor.take() {
+                    editor.close();
+                }
+            }
+            EditorEffect::OpenToml => {
+                if let Err(error) = macos::open_config(self.config.path()) {
+                    editor.show_error(&format!("Cannot open TOML: {error:#}"));
+                } else {
+                    self.config.reload();
+                    self.update_menu();
+                    cx.refresh_windows();
+                }
+            }
+            EditorEffect::Quit => cx.quit(),
+        }
+    }
 }

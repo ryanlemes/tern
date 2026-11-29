@@ -1,6 +1,9 @@
 //! The native boundary. Cocoa objects and UI setup stay on the main thread;
 //! asynchronous Launch Services completions send owned data back to GPUI.
+mod configuration;
+
 use std::{
+    cell::Cell,
     ffi::c_void,
     fs::{self, File, OpenOptions},
     io::{self, Write},
@@ -15,8 +18,9 @@ use objc2::{
     runtime::AnyObject, sel,
 };
 use objc2_app_kit::{
-    NSApplication, NSApplicationActivationPolicy, NSApplicationDidFinishLaunchingNotification,
-    NSApplicationLaunchIsDefaultLaunchKey, NSMenu, NSMenuItem, NSRunningApplication, NSStatusBar,
+    NSAccessibility, NSApplication, NSApplicationActivationPolicy,
+    NSApplicationDidFinishLaunchingNotification, NSApplicationLaunchIsDefaultLaunchKey,
+    NSCellImagePosition, NSImage, NSMenu, NSMenuItem, NSRunningApplication, NSStatusBar,
     NSStatusItem, NSVariableStatusItemLength, NSWorkspace, NSWorkspaceOpenConfiguration,
 };
 use objc2_foundation::{
@@ -30,6 +34,8 @@ use tern::{
     routing::Target,
 };
 
+pub(super) use configuration::{Editor, EditorCommand, EditorEffect};
+
 const URL_EVENT: u32 = u32::from_be_bytes(*b"GURL");
 
 pub(super) enum Event {
@@ -39,7 +45,9 @@ pub(super) enum Event {
     },
     ManualLaunch,
     Status,
-    OpenConfig,
+    EditConfig,
+    OpenToml,
+    Configuration(EditorCommand),
     Reload,
     CheckUpdates {
         manual: bool,
@@ -111,8 +119,10 @@ define_class!(
 
         #[unsafe(method(showStatus:))]
         fn show_status(&self, _sender: Option<&AnyObject>) { self.send(Event::Status); }
-        #[unsafe(method(openConfig:))]
-        fn open_config(&self, _sender: Option<&AnyObject>) { self.send(Event::OpenConfig); }
+        #[unsafe(method(editConfig:))]
+        fn edit_config(&self, _sender: Option<&AnyObject>) { self.send(Event::EditConfig); }
+        #[unsafe(method(openToml:))]
+        fn open_toml(&self, _sender: Option<&AnyObject>) { self.send(Event::OpenToml); }
         #[unsafe(method(reloadConfig:))]
         fn reload_config(&self, _sender: Option<&AnyObject>) { self.send(Event::Reload); }
         #[unsafe(method(checkUpdates:))]
@@ -140,6 +150,7 @@ impl TernEventHandler {
 pub(super) struct NativeBridge {
     handler: Retained<TernEventHandler>,
     status: Option<Retained<NSStatusItem>>,
+    problem: Cell<bool>,
     event_manager: Retained<NSAppleEventManager>,
     notification_center: Retained<NSNotificationCenter>,
 }
@@ -152,6 +163,7 @@ impl NativeBridge {
         let bridge = Self {
             handler: TernEventHandler::new(mtm, sender),
             status: None,
+            problem: Cell::new(false),
             event_manager: NSAppleEventManager::sharedAppleEventManager(),
             notification_center: NSNotificationCenter::defaultCenter(),
         };
@@ -184,32 +196,42 @@ impl NativeBridge {
             .button(mtm)
             .context("Cannot create the menu bar item")?;
         button.setTitle(&NSString::from_str("Tern"));
-        button.setToolTip(Some(&NSString::from_str(
-            "Tern — Every link, the right browser.",
-        )));
+        button.setToolTip(Some(&NSString::from_str("Tern · Browser routing")));
+        button.setImagePosition(NSCellImagePosition::ImageRight);
 
         let menu = NSMenu::new(mtm);
         menu.setAutoenablesItems(false);
-        for (title, action, key) in [
-            ("Status…", sel!(showStatus:), ""),
-            ("Open Configuration…", sel!(openConfig:), ""),
-            ("Reload Configuration", sel!(reloadConfig:), ""),
-            ("Set as Default Browser…", sel!(registerDefault:), ""),
-            ("Check for Updates…", sel!(checkUpdates:), ""),
-            ("Quit Tern", sel!(quit:), "q"),
-        ] {
-            // SAFETY: Each selector is a menu action on the retained handler.
-            let item = unsafe {
-                let item = NSMenuItem::initWithTitle_action_keyEquivalent(
-                    NSMenuItem::alloc(mtm),
-                    &NSString::from_str(title),
-                    Some(action),
-                    &NSString::from_str(key),
-                );
-                item.setTarget(Some(&self.handler));
-                item
-            };
-            menu.addItem(&item);
+        let groups: &[&[_]] = &[
+            &[
+                ("Status…", sel!(showStatus:), ""),
+                ("Edit Configuration…", sel!(editConfig:), ""),
+                ("Set as Default Browser…", sel!(registerDefault:), ""),
+            ],
+            &[
+                ("Open TOML in Editor…", sel!(openToml:), ""),
+                ("Reload Configuration", sel!(reloadConfig:), ""),
+            ],
+            &[("Check for Updates…", sel!(checkUpdates:), "")],
+            &[("Quit Tern", sel!(quit:), "q")],
+        ];
+        for (index, group) in groups.iter().enumerate() {
+            if index > 0 {
+                menu.addItem(&NSMenuItem::separatorItem(mtm));
+            }
+            for &(title, action, key) in *group {
+                // SAFETY: Each selector is a menu action on the retained handler.
+                let item = unsafe {
+                    let item = NSMenuItem::initWithTitle_action_keyEquivalent(
+                        NSMenuItem::alloc(mtm),
+                        &NSString::from_str(title),
+                        Some(action),
+                        &NSString::from_str(key),
+                    );
+                    item.setTarget(Some(&self.handler));
+                    item
+                };
+                menu.addItem(&item);
+            }
         }
         status.setMenu(Some(&menu));
         Ok(())
@@ -221,7 +243,33 @@ impl NativeBridge {
             .as_ref()
             .and_then(|item| item.button(self.handler.mtm()))
         {
-            button.setTitle(&NSString::from_str(if problem { "Tern !" } else { "Tern" }));
+            if problem == self.problem.get() {
+                return;
+            }
+            let image = problem
+                .then(|| {
+                    NSImage::imageWithSystemSymbolName_accessibilityDescription(
+                        &NSString::from_str("exclamationmark.circle"),
+                        Some(&NSString::from_str("Needs attention")),
+                    )
+                })
+                .flatten();
+            let label = if problem {
+                "Tern · Routing needs attention"
+            } else {
+                "Tern · Browser routing"
+            };
+            let label = NSString::from_str(label);
+            let title = if problem && image.is_none() {
+                "Tern !"
+            } else {
+                "Tern"
+            };
+            button.setTitle(&NSString::from_str(title));
+            button.setAccessibilityLabel(Some(&label));
+            button.setToolTip(Some(&label));
+            button.setImage(image.as_deref());
+            self.problem.set(problem);
         }
     }
 
@@ -413,6 +461,10 @@ pub(super) fn open_config(path: &Path) -> Result<()> {
         "Cannot open the configuration in a text editor"
     );
     Ok(())
+}
+
+pub(super) fn reduce_transparency() -> bool {
+    NSWorkspace::sharedWorkspace().accessibilityDisplayShouldReduceTransparency()
 }
 
 pub(super) fn instance_lock() -> Result<File> {

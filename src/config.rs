@@ -1,3 +1,4 @@
+mod draft;
 mod reload;
 
 use std::{
@@ -13,10 +14,11 @@ use crate::{
     routing::{Router, Rule, Target, UrlPattern, normalize_host},
 };
 
+pub use draft::ConfigDraft;
 pub use reload::ConfigStore;
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Config {
     fallback: String,
@@ -25,25 +27,25 @@ struct Config {
     rules: Vec<RuleConfig>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct TargetConfig {
-    bundle_id: String,
-    profile: Option<String>,
+pub struct TargetConfig {
+    pub bundle_id: String,
+    pub profile: Option<String>,
     #[serde(default)]
-    incognito: bool,
+    pub incognito: bool,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct RuleConfig {
-    name: Option<String>,
-    target: String,
-    host: Option<String>,
+pub struct RuleConfig {
+    pub name: Option<String>,
+    pub target: String,
+    pub host: Option<String>,
     #[serde(default)]
-    include_subdomains: bool,
-    url_pattern: Option<String>,
-    source_app: Option<String>,
+    pub include_subdomains: bool,
+    pub url_pattern: Option<String>,
+    pub source_app: Option<String>,
 }
 
 pub fn default_path() -> Result<PathBuf> {
@@ -67,8 +69,62 @@ fn valid_bundle_id(id: &str) -> bool {
         })
 }
 
+/// Identifies the control to focus when a visual edit fails validation.
+#[derive(Clone, Copy, Debug)]
+pub enum ValidationField {
+    Name,
+    Domain,
+    Pattern,
+    SourceApp,
+    Destination,
+    BundleId,
+    Profile,
+}
+
+#[derive(Debug)]
+struct FieldError {
+    field: ValidationField,
+    error: anyhow::Error,
+}
+
+impl std::fmt::Display for FieldError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.error, formatter)
+    }
+}
+
+impl std::error::Error for FieldError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.error.source()
+    }
+}
+
+impl ValidationField {
+    pub fn of(error: &anyhow::Error) -> Option<Self> {
+        error.downcast_ref::<FieldError>().map(|error| error.field)
+    }
+
+    fn tag(self, error: anyhow::Error) -> anyhow::Error {
+        FieldError { field: self, error }.into()
+    }
+
+    fn require(self, valid: bool, message: impl FnOnce() -> String) -> Result<()> {
+        if valid {
+            Ok(())
+        } else {
+            Err(self.tag(anyhow::Error::msg(message())))
+        }
+    }
+}
+
 pub fn parse(text: &str) -> Result<Router> {
     let config: Config = toml::from_str(text).context("Invalid TOML configuration")?;
+    compile(config)
+}
+
+fn compile(config: Config) -> Result<Router> {
+    use ValidationField as Field;
+
     ensure!(
         !config.targets.is_empty(),
         "At least one target is required"
@@ -79,28 +135,36 @@ pub fn parse(text: &str) -> Result<Router> {
     );
     let mut targets = BTreeMap::new();
     for (name, raw) in config.targets {
-        ensure!(!name.trim().is_empty(), "Target name must not be empty");
-        ensure!(
-            valid_bundle_id(&raw.bundle_id),
-            "Target {name}: invalid bundle_id"
-        );
-        ensure!(
-            !raw.bundle_id.eq_ignore_ascii_case(APP_ID),
-            "Target {name}: Tern cannot route to itself"
-        );
-        ensure!(
+        Field::Name.require(!name.trim().is_empty(), || {
+            "Target name must not be empty".into()
+        })?;
+        Field::BundleId.require(valid_bundle_id(&raw.bundle_id), || {
+            format!("Target {name}: invalid bundle_id")
+        })?;
+        Field::BundleId.require(!raw.bundle_id.eq_ignore_ascii_case(APP_ID), || {
+            format!("Target {name}: Tern cannot route to itself")
+        })?;
+        Field::BundleId.require(
             !(raw.profile.is_some() || raw.incognito) || raw.bundle_id == CHROME_ID,
-            "Target {name}: profiles and incognito are supported only for Google Chrome"
-        );
+            || {
+                format!(
+                    "Target {name}: profiles and incognito are supported only for Google Chrome"
+                )
+            },
+        )?;
         if let Some(profile) = &raw.profile {
-            ensure!(
+            Field::Profile.require(
                 !profile.trim().is_empty()
                     && !matches!(profile.as_str(), "." | "..")
                     && !profile
                         .chars()
                         .any(|c| c.is_control() || matches!(c, '/' | '\\')),
-                "Target {name}: profile must be a Chrome profile directory name, not a path"
-            );
+                || {
+                    format!(
+                        "Target {name}: profile must be a Chrome profile directory name, not a path"
+                    )
+                },
+            )?;
         }
         targets.insert(
             name,
@@ -114,36 +178,35 @@ pub fn parse(text: &str) -> Result<Router> {
     let mut rules = Vec::new();
     for (i, raw) in config.rules.into_iter().enumerate() {
         let name = raw.name.unwrap_or_else(|| format!("Rule {}", i + 1));
-        ensure!(!name.trim().is_empty(), "Rule name must not be empty");
-        ensure!(
-            targets.contains_key(&raw.target),
-            "{name}: references an unknown target"
-        );
-        ensure!(
-            raw.host.is_some() || raw.url_pattern.is_some() || raw.source_app.is_some(),
-            "{name}: at least one match condition is required; use fallback for unmatched links"
-        );
-        ensure!(
-            !raw.include_subdomains || raw.host.is_some(),
-            "{name}: include_subdomains requires host"
-        );
+        Field::Name.require(!name.trim().is_empty(), || {
+            "Rule name must not be empty".into()
+        })?;
+        Field::Destination.require(targets.contains_key(&raw.target), || {
+            format!("{name}: references an unknown target")
+        })?;
+        Field::Domain.require(raw.host.is_some() || raw.url_pattern.is_some() || raw.source_app.is_some(),
+            || format!("{name}: at least one match condition is required; use fallback for unmatched links"))?;
+        Field::Domain.require(!raw.include_subdomains || raw.host.is_some(), || {
+            format!("{name}: include_subdomains requires host")
+        })?;
         let host = raw
             .host
             .as_deref()
             .map(|host| parse_host(host, raw.include_subdomains))
             .transpose()
-            .with_context(|| format!("{name}: invalid host"))?;
+            .with_context(|| format!("{name}: invalid host"))
+            .map_err(|error| Field::Domain.tag(error))?;
         if let Some(source) = &raw.source_app {
-            ensure!(
-                valid_bundle_id(source),
-                "{name}: invalid source_app bundle ID"
-            );
+            Field::SourceApp.require(valid_bundle_id(source), || {
+                format!("{name}: invalid source_app bundle ID")
+            })?;
         }
         let url_pattern = raw
             .url_pattern
             .map(|pattern| UrlPattern::compile(&pattern).map_err(anyhow::Error::msg))
             .transpose()
-            .with_context(|| format!("{name}: invalid URL pattern"))?;
+            .with_context(|| format!("{name}: invalid URL pattern"))
+            .map_err(|error| Field::Pattern.tag(error))?;
         rules.push(Rule {
             name,
             target: raw.target,
