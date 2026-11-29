@@ -38,9 +38,11 @@ applies it automatically; keep `vendor/block` with the source. See
 [the patch notes](vendor/block/PATCH.md). The full check script also exercises
 its Blocks runtime tests and rejects future-incompatibility warnings in that crate.
 
-Open Tern's menu bar item and choose **Open Configuration**. This creates the
-example file if missing, without overwriting existing configuration. Edit and
-reload it, then choose **Set as Default Browser** and accept the macOS prompt.
+Open Tern's menu bar item and choose **Edit Configuration…**. Add destinations
+under **Browser Targets**, then use **Rules** to decide which links go where.
+With no configuration file, the draft starts with Safari as the fallback.
+Use **Test a Link** to check the draft and **Save Changes** to activate it.
+Then choose **Set as Default Browser** and accept the macOS prompt.
 Registration is requested for HTTP and HTTPS; the status window shows both actual
 handlers. It can also be set through System Settings → Desktop & Dock → Default
 web browser.
@@ -52,6 +54,16 @@ app with `dist/Tern.app` in Finder. The install script refuses to overwrite an
 existing app automatically.
 
 ## Configuration
+
+The Configuration window supports every routing setting. Use **Move Up** and
+**Move Down** to change rule priority. All conditions in a rule must match.
+Browser targets can select an installed browser or use a bundle ID. Chrome
+targets also have profile and incognito options. **Test a Link** previews the
+matching rule and destination, including the fallback, without opening a browser.
+
+Choose **Open TOML in Editor…** to edit the same file directly. The visual editor
+preserves comments and formatting on untouched entries. If the file changes
+while the window has a draft, saving asks you to reload the file first.
 
 The default path is `~/.config/tern/config.toml`. See
 [config.example.toml](config.example.toml) for a complete example.
@@ -143,7 +155,8 @@ checks below on each supported Chrome version.
 Tern stores no URL history and writes no routine URL logs. Update checks send
 the app version to GitHub, with no routing data or configuration. Errors stay in
 the status window and can be dismissed.
-The menu reads **Tern !** when configuration or operational errors need attention.
+The Tern menu bar item shows a warning icon when configuration or operational
+errors need attention.
 The instance lock lives in `~/Library/Caches/dev.tern.Tern/instance.lock`.
 
 ## Updates and releases

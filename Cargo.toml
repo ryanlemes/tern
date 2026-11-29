@@ -24,7 +24,9 @@ desktop = [
 anyhow = "=1.0.103"
 clap = { version = "=4.6.1", features = ["derive"] }
 serde = { version = "=1.0.228", features = ["derive"] }
+tempfile = "=3.27.0"
 toml = "=0.8.23"
+toml_edit = "=0.22.27"
 url = "=2.5.7"
 
 [target.'cfg(target_os = "macos")'.dependencies]

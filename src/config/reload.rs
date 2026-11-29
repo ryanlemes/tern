@@ -4,7 +4,7 @@ use std::{
     time::SystemTime,
 };
 
-use super::read;
+use super::{ConfigDraft, read};
 use crate::routing::Router;
 
 #[derive(PartialEq, Eq)]
@@ -15,11 +15,16 @@ struct Stamp {
 
 impl Stamp {
     fn read(path: &Path) -> Option<Self> {
-        let metadata = fs::metadata(path).ok()?;
-        Some(Self {
+        fs::metadata(path)
+            .ok()
+            .map(|metadata| Self::from_metadata(&metadata))
+    }
+
+    fn from_metadata(metadata: &fs::Metadata) -> Self {
+        Self {
             modified: metadata.modified().ok(),
             length: metadata.len(),
-        })
+        }
     }
 }
 
@@ -70,6 +75,15 @@ impl ConfigStore {
 
     pub fn reload(&mut self) {
         self.load(Stamp::read(&self.path));
+    }
+
+    pub fn save_draft(&mut self, draft: &mut ConfigDraft) -> anyhow::Result<()> {
+        let (router, metadata) = draft.save(&self.path)?;
+        self.active = router;
+        self.stamp = Some(Stamp::from_metadata(&metadata));
+        self.loaded = true;
+        self.error = None;
+        Ok(())
     }
 
     fn load(&mut self, stamp: Option<Stamp>) {
