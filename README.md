@@ -1,8 +1,12 @@
 # Tern
 
+[![CI](https://github.com/ryanlemes/tern/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ryanlemes/tern/actions/workflows/ci.yml)
+
 Tern is a macOS menu bar app that chooses which browser opens a web link.
 For example, open GitHub in a Chrome work profile and send everything else
 to Safari.
+
+![Tern's macOS configuration window showing a rule that opens GitHub in the work Chrome profile](docs/images/routing-rules.webp)
 
 ## Install Tern
 
@@ -33,6 +37,8 @@ If you already have the source or the archive is unavailable, follow
 5. Choose **Set as Default Browser…** from the Tern menu and confirm the macOS
    prompt. Click a link from another app to try it. Tern's status window shows
    the current HTTP and HTTPS handlers.
+
+![Tern's Test a Link tab showing that github.com matches the work profile rule and would open in Chrome](docs/images/test-a-link.webp)
 
 Rules run from top to bottom. The first rule whose conditions all match wins.
 Use **Move Up** and **Move Down** to set priority. If no rule matches, Tern
