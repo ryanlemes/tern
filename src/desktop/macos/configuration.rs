@@ -1056,7 +1056,12 @@ impl Editor {
                         &[("#", 24.), ("Rule", 124.), ("Open in", 124.)],
                         [LIST_X, 158., LIST_CONTENT, 266.],
                     ));
-                    ui.button("Add Rule", ADD, LIST_X, 438., 104.);
+                    let add = ui.button("Add Rule", ADD, LIST_X, 438., 104.);
+                    let help = NSString::from_str(
+                        "Enter a domain, URL pattern, or source app to match. Choose a browser target under Open in, then click Save Changes.",
+                    );
+                    add.setToolTip(Some(&help));
+                    add.setAccessibilityHelp(Some(&help));
                     ui.button("Delete", DELETE, LIST_X + 112., 438., 76.)
                         .setEnabled(self.selected.is_some());
                     ui.button("Move Up", UP, LIST_X, 482., 104.)
@@ -1101,7 +1106,12 @@ impl Editor {
                         &[("Target", 120.), ("Browser", 158.)],
                         [LIST_X, 196., LIST_CONTENT, 266.],
                     ));
-                    ui.button("Add Target", ADD, LIST_X, 482., 104.);
+                    let add = ui.button("Add Target", ADD, LIST_X, 482., 104.);
+                    let help = NSString::from_str(
+                        "Name the target and choose an installed browser. For Chrome, you can also enter a profile directory or turn on incognito. Then click Save Changes.",
+                    );
+                    add.setToolTip(Some(&help));
+                    add.setAccessibilityHelp(Some(&help));
                     ui.button("Delete", DELETE, LIST_X + 112., 482., 76.)
                         .setEnabled(self.selected.is_some());
                     let target = self.selected_target(draft);
