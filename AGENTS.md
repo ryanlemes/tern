@@ -2,6 +2,12 @@
 
 Follow these conventions for changes anywhere in this repository.
 
+## Branches and pull requests
+
+- Create a branch before committing changes. Open a pull request to bring
+  changes into `main`. Never commit or push directly to `main`, including for
+  release version bumps.
+
 ## Project structure
 
 - Keep Tern as one Cargo package. Keep CLI argument parsing and command dispatch
